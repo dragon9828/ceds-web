@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手搓电路模拟器 · 二极管 / 导线 / 继电器</title>
+<style>
+:root{
+  --bg:#070c15;
+  --panel:#0f1826;
+  --panel2:#16233a;
+  --line:#213448;
+  --txt:#dbe7f5;
+  --dim:#7288a3;
+  --cur:#22d3ee;
+  --volt:#f472b6;
+  --warn:#fbbf24;
+  --ok:#a3e635;
+  --relay:#f472b6;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{
+  background:var(--bg);color:var(--txt);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  font-size:12px;-webkit-font-smoothing:antialiased;
+}
+#app{display:flex;flex-direction:column;height:100vh}
+
+/* ---------- header ---------- */
+header{
+  display:flex;align-items:center;gap:14px;
+  height:48px;padding:0 16px;flex-shrink:0;
+  background:var(--panel);border-bottom:1px solid var(--line);
+}
+header h1{font-size:13px;font-weight:600;letter-spacing:.5px;white-space:nowrap}
+header h1 span{color:var(--cur)}
+.toolbar{display:flex;gap:6px;margin-left:auto;align-items:center}
+button{
+  font-family:inherit;font-size:11px;color:var(--txt);
+  background:var(--panel2);border:1px solid var(--line);
+  border-radius:5px;padding:6px 11px;cursor:pointer;
+  transition:.15s;white-space:nowrap;
+}
+button:hover{border-color:#3a567a;background:#1c2c45}
+button.on{border-color:var(--ok);color:var(--ok);box-shadow:0 0 0 1px rgba(163,230,53,.15) inset}
+button.danger:hover{border-color:#ef4444;color:#fca5a5}
+.sep{width:1px;height:20px;background:var(--line)}
+
+/* ---------- layout ---------- */
+main{display:flex;flex:1;min-height:0}
+
+/* ---------- palette ---------- */
+#palette{
+  width:108px;flex-shrink:0;background:var(--panel);
+  border-right:1px solid var(--line);padding:10px 6px;
+  overflow-y:auto;
+}
+#palette h2{
+  font-size:10px;color:var(--dim);font-weight:500;
+  letter-spacing:1px;margin-bottom:8px;text-transform:uppercase;
+}
+.pitem{
+  display:flex;align-items:center;gap:8px;
+  padding:8px 8px;margin-bottom:5px;
+  border:1px solid var(--line);border-radius:6px;
+  cursor:pointer;transition:.15s;user-select:none;
+  background:#0b1420;
+}
+.pitem:hover{border-color:#3a567a;background:#131f33}
+.pitem.active{border-color:var(--warn);background:#241c0c}
+.pitem svg{flex-shrink:0}
+.pitem .nm{font-size:11px}
+
+/* ---------- stage ---------- */
+#stage{flex:1;position:relative;min-width:0;background:
+  radial-gradient(circle at 1px 1px, #16223a 1px, transparent 0) 0 0/26px 26px,
+  var(--bg);
+}
+#stage.placing{cursor:crosshair}
+svg#canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+/* ---------- svg element styles ---------- */
+.comp{cursor:grab}
+.comp.dragging{cursor:grabbing}
+.comp .body{fill:#17263e;stroke:#36527a;stroke-width:1.6}
+.comp .body-fill{fill:#233754;stroke:#4a6c94;stroke-width:1.4}
+.comp.sel .body,.comp.sel .body-fill{stroke:var(--warn);stroke-width:2}
+.comp .sym{stroke:#c3d3e8;stroke-width:2;fill:none;stroke-linecap:round}
+.comp .sym-dim{stroke:#7e93ad;stroke-width:1.5;fill:none;stroke-linecap:round}
+.comp text{fill:var(--txt);font-size:11px;user-select:none;pointer-events:none}
+.comp .unit{fill:var(--dim);font-size:9px}
+.comp .readout{font-size:10px;fill:var(--dim);pointer-events:none}
+.comp .readout.on{fill:var(--cur)}
+.comp.sel .readout.on{fill:#a5f3fc}
+.comp .lamp-fill{fill:#2a2410;stroke:#5c4a1a;stroke-width:1.6}
+.comp .glow,.comp .glow2{opacity:0;transition:opacity .2s}
+.comp .glow2{opacity:0}
+
+.term{fill:#0a1420;stroke:#4b6b92;stroke-width:1.6;cursor:crosshair}
+.term:hover{fill:var(--cur);stroke:var(--cur);r:8px}/*11111111111111111111111111111111111111111111111用不了就找他把px删了*/
+.term.lit{fill:rgba(34,211,238,.25);stroke:var(--cur)}
+
+.wire{fill:none;stroke:#4a6c94;stroke-width:2.4;stroke-linecap:round}
+.wire.ghost{stroke:var(--cur);stroke-dasharray:5 5;opacity:.85}
+.wire-hit{fill:none;stroke:transparent;stroke-width:16;cursor:pointer}
+.wire-hit:hover + .wire,.wire.sel{stroke:#ef4444;stroke-width:2.6}
+
+/* ---------- inspector ---------- */
+#inspector{
+  width:186px;flex-shrink:0;background:var(--panel);
+  border-left:1px solid var(--line);padding:12px 10px;
+  overflow-y:auto;
+}
+#inspector h2{
+  font-size:10px;color:var(--dim);font-weight:500;
+  letter-spacing:1px;margin-bottom:10px;text-transform:uppercase;
+}
+.hint{color:var(--dim);font-size:11px;line-height:1.7}
+.field{margin-bottom:12px}
+.field label{
+  display:flex;justify-content:space-between;
+  font-size:10px;color:var(--dim);margin-bottom:5px;
+}
+.field label b{color:var(--cur);font-weight:500;font-family:inherit}
+.field input[type=range]{
+  width:100%;height:3px;-webkit-appearance:none;appearance:none;
+  background:var(--line);border-radius:2px;outline:none;cursor:pointer;
+}
+.field input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+  background:var(--cur);cursor:pointer;border:2px solid var(--panel);
+}
+.field input[type=range]::-moz-range-thumb{
+  width:11px;height:11px;border-radius:50%;background:var(--cur);
+  cursor:pointer;border:2px solid var(--panel);
+}
+.readbox{
+  background:#0a1320;border:1px solid var(--line);border-radius:6px;
+  padding:10px 11px;margin-bottom:12px;
+}
+.readbox .row{
+  display:flex;justify-content:space-between;
+  padding:3px 0;font-size:11px;
+}
+.readbox .row span:first-child{color:var(--dim)}
+.readbox .row span:last-child{color:var(--cur)}
+.readbox .row.v span:last-child{color:var(--volt)}
+.badge{
+  display:inline-block;font-size:10px;padding:2px 7px;border-radius:4px;
+  background:#1a2b1a;color:var(--ok);border:1px solid #2f4a2f;
+}
+.badge.off{background:#2b1a1a;color:#a88;border-color:#4a2f2f}
+
+/* ---------- footer tip ---------- */
+#tip{
+  position:absolute;left:14px;bottom:12px;
+  color:var(--dim);font-size:10.5px;line-height:1.6;
+  pointer-events:none;opacity:.75;
+}
+#tip kbd{
+  background:var(--panel2);border:1px solid var(--line);border-radius:3px;
+  padding:1px 5px;font-family:inherit;color:#9db3cc;
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>手搓电路模拟器 <span>·</span> diode / wire / relay</h1>
+    <div class="toolbar">
+      <button id="btnRun" class="on">■ 运行中</button>
+      <div class="sep"></div>
+      <button data-preset="diode">二极管</button>
+      <button data-preset="relay">常开常闭</button>
+      <button data-preset="relayLock">自锁</button>
+      <button data-preset="relay2">双刀双掷</button>
+      <div class="sep"></div>
+      <button id="btnClear" class="danger">清空</button>
+    </div>
+  </header>
+
+  <main>
+    <aside id="palette">
+      <h2>元件库</h2>
+      <div id="paletteList"></div>
+    </aside>
+
+    <div id="stage">
+      <svg id="canvas" viewBox="0 0 900 700" preserveAspectRatio="xMinYMin meet">
+        <g id="layerWires"></g>
+        <g id="layerComps"></g>
+        <g id="layerGhost"></g>
+      </svg>
+      <div id="tip">
+        拖端子连线 · 拖元件移动 · 点选改参数 · <kbd>Delete</kbd> 删除<br>
+        继电器常开 <b style="color:#f472b6">no</b> / 常闭 <b style="color:#f472b6">nc</b> 可同时各带一路负载；点选继电器后能手动「吸合 / 释放」单独试触点<br>
+        电流显示：A / mA / µA
+      </div>
+    </div>
+
+    <aside id="inspector">
+      <h2>参数 / 读数</h2>
+      <div id="inspectorBody"><p class="hint">点选一个元件查看参数</p></div>
+    </aside>
+  </main>
+</div>
+
+<script>
+"use strict";
+
+/* =========================================================
+   元件定义
+   ========================================================= */
+const DEFS = {
+  vsrc: {
+    name: "电源", w: 100, h: 64, tint: "#fbbf24",
+    terms: [ {n:"-", x:0, y:32}, {n:"+", x:100, y:32} ],
+    props: [ {k:"value", label:"电压", unit:"V", min:0, max:24, step:0.5} ],
+    def: { value: 5 }
+  },
+  resistor: {
+    name: "电阻", w: 100, h: 30, tint: "#38bdf8",
+    terms: [ {n:"a", x:0, y:15}, {n:"b", x:100, y:15} ],
+    props: [ {k:"value", label:"阻值", unit:"Ω", min:1, max:10000, step:1} ],
+    def: { value: 100 }
+  },
+  diode: {
+    name: "二极管", w: 88, h: 40, tint: "#a3e635",
+    terms: [ {n:"a", x:0, y:20}, {n:"k", x:88, y:20} ],
+    props: [], def: {}
+  },
+  relay: {
+    name: "继电器", w: 150, h: 110, tint: "#f472b6",
+    terms: [
+      {n:"c1",  x:0,   y:34},
+      {n:"c2",  x:0,   y:76},
+      {n:"com", x:150, y:26},
+      {n:"no",  x:150, y:56},
+      {n:"nc",  x:150, y:86}
+    ],
+    props: [
+      {k:"coil",   label:"线圈电阻", unit:"Ω",  min:20, max:2000, step:10},
+      {k:"pullin", label:"吸合电流", unit:"mA", min:1,  max:60,   step:1}
+    ],
+    def: { coil: 200, pullin: 6 }
+  },
+  /* 双刀双掷：一个线圈、两组独立触点，同时动作 */
+  relay2: {
+    name: "双刀", w: 200, h: 200, tint: "#e879f9",
+    terms: [
+      {n:"c1",   x:0,   y:40},
+      {n:"c2",   x:0,   y:160},
+      // com 向外多伸 22px，方便两个 com 直接用一条竖线并起来
+      {n:"com1", x:216, y:22},
+      {n:"no1",  x:194, y:56},
+      {n:"nc1",  x:194, y:90},
+      {n:"com2", x:216, y:120},
+      {n:"no2",  x:194, y:154},
+      {n:"nc2",  x:194, y:188}
+    ],
+    props: [
+      {k:"coil",   label:"线圈电阻", unit:"Ω",  min:20, max:2000, step:10},
+      {k:"pullin", label:"吸合电流", unit:"mA", min:1,  max:60,   step:1}
+    ],
+    def: { coil: 200, pullin: 6 }
+  },
+  switch: {
+    name: "开关", w: 88, h: 44, tint: "#94a3b8",
+    terms: [ {n:"a", x:0, y:22}, {n:"b", x:88, y:22} ],
+    props: [], def: { value: 0 }
+  },
+  lamp: {
+    name: "灯泡", w: 70, h: 70, tint: "#fde047",
+    terms: [ {n:"a", x:0, y:35}, {n:"b", x:70, y:35} ],
+    props: [ {k:"value", label:"冷态电阻", unit:"Ω", min:5, max:5000, step:5} ],
+    def: { value: 60 }
+  }
+};
+
+/* 触点组表：每个继电器有几组独立的 com/no/nc，同一线圈一起动作
+   relay  = 单刀双掷 (SPDT)：1 组
+   relay2 = 双刀双掷 (DPDT)：2 组，可同时控制两个互不相干的回路 */
+const CONTACTS = {
+  relay:  [["com",  "no",  "nc"]],
+  relay2: [["com1", "no1", "nc1"],
+           ["com2", "no2", "nc2"]]
+};
+const RELAY_TYPES = { relay: 1, relay2: 1 };
+const isRelay = t => !!RELAY_TYPES[t];
+
+/* =========================================================
+   状态
+   ========================================================= */
+const state = {
+  components: [],
+  wires: [],            // {a:"cid/term", b:"cid/term"}
+  selected: null,
+  placeType: null,
+  running: true,
+  solution: null,
+  relayStates: {}       // id -> bool
+};
+
+let uid = 1;
+const nextId = () => "C" + (uid++);
+
+/* =========================================================
+   工具
+   ========================================================= */
+const $ = s => document.querySelector(s);
+const svg = $("#canvas");
+const layerWires = $("#layerWires");
+const layerComps = $("#layerComps");
+const layerGhost = $("#layerGhost");
+
+function toWorld(e){
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  const m = svg.getScreenCTM();
+  if(!m) return {x:0,y:0};
+  return pt.matrixTransform(m.inverse());
+}
+
+function termPos(key){
+  const s = String(key);
+  const i = s.indexOf("/");
+  const cid = s.slice(0, i), tn = s.slice(i+1);
+  const c = state.components.find(x => x.id === cid);
+  if(!c) return {x:0, y:0};
+  const t = DEFS[c.type].terms.find(x => x.n === tn);
+  if(!t) return {x:0, y:0};
+  return {x: c.x + t.x, y: c.y + t.y};
+}
+
+function bez(a, b){
+  const d = Math.max(46, Math.min(170, Math.abs(b.x - a.x) * 0.55));
+  const dir = b.x >= a.x ? 1 : -1;
+  return `M${a.x},${a.y} C${a.x + d*dir},${a.y} ${b.x - d*dir},${b.y} ${b.x},${b.y}`;
+}
+
+/* 电流/电压格式化 */
+function fmtI(a){
+  const v = Math.abs(a);
+  const s = a < -1e-9 ? "-" : "";
+  if(v >= 1)      return s + v.toFixed(2) + " A";
+  if(v >= 1e-3)   return s + (v*1e3).toFixed(1) + " mA";
+  if(v >= 1e-6)   return s + (v*1e6).toFixed(0) + " µA";
+  return "0";
+}
+function fmtV(v){
+  if(Math.abs(v) < 1e-6) return "0 V";
+  return (v).toFixed(2) + " V";
+}
+
+/* =========================================================
+   —— 电路求解核心 ——
+   节点电压法 (MNA) + 二极管分段线性迭代 + 继电器滞回
+   ========================================================= */
+
+function makeDSU(){
+  const p = new Map();
+  function find(x){
+    if(!p.has(x)) p.set(x, x);
+    let r = x;
+    while(p.get(r) !== r) r = p.get(r);
+    while(p.get(x) !== r){ const n = p.get(x); p.set(x, r); x = n; }
+    return r;
+  }
+  function union(a, b){
+    const ra = find(a), rb = find(b);
+    if(ra !== rb) p.set(ra, rb);
+  }
+  return { find, union };
+}
+
+/* 高斯消元（部分主元） */
+function gauss(A, b){
+  const n = A.length;
+  if(n === 0) return [];
+  for(let i = 0; i < n; i++){
+    let p = i;
+    for(let r = i + 1; r < n; r++)
+      if(Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r;
+    if(Math.abs(A[p][i]) < 1e-14) continue;
+    if(p !== i){ const t = A[i]; A[i] = A[p]; A[p] = t; const tb = b[i]; b[i] = b[p]; b[p] = tb; }
+    for(let r = i + 1; r < n; r++){
+      const f = A[r][i] / A[i][i];
+      if(Math.abs(f) < 1e-18) continue;
+      for(let c = i; c < n; c++) A[r][c] -= f * A[i][c];
+      b[r] -= f * b[i];
+    }
+  }
+  const x = new Array(n).fill(0);
+  for(let i = n - 1; i >= 0; i--){
+    let s = b[i];
+    for(let j = i + 1; j < n; j++) s -= A[i][j] * x[j];
+    x[i] = Math.abs(A[i][i]) < 1e-14 ? 0 : s / A[i][i];
+  }
+  return x;
+}
+
+/* 建立节点图：端子 -> 逻辑节点 */
+function buildNet(comps, wires, shorts){
+  const dsu = makeDSU();
+  const keys = [];
+  for(const c of comps){
+    for(const t of DEFS[c.type].terms){
+      const k = c.id + "/" + t.n;
+      dsu.find(k);
+      keys.push(k);
+    }
+  }
+  for(const w of wires){
+    dsu.union(w.a, w.b);
+  }
+  for(const s of shorts){
+    dsu.union(s[0], s[1]);
+  }
+  const idx = new Map();
+  let n = 0;
+  for(const k of keys){
+    const r = dsu.find(k);
+    if(!idx.has(r)) idx.set(r, n++);
+  }
+  return {
+    count: n,
+    nodeOf: k => idx.get(dsu.find(k))
+  };
+}
+
+/* 单次线性求解（给定二极管状态） */
+function solveOnce(comps, net, gnd, diodeOn){
+  // 未知节点编号（去掉地）
+  const idxOf = new Map();
+  let n = 0;
+  for(let i = 0; i < net.count; i++){
+    if(i !== gnd) idxOf.set(i, n++);
+  }
+
+  const resB = [];      // {na, nb, R}
+  const srcB = [];      // {na, nb, V, ref}  V(na)-V(nb)=V
+
+  const addR = (ka, kb, R) => {
+    const na = net.nodeOf(ka), nb = net.nodeOf(kb);
+    if(na === undefined || nb === undefined || na === nb) return;
+    resB.push({ na, nb, R });
+  };
+
+  for(const c of comps){
+    switch(c.type){
+      case "resistor":
+      case "lamp":
+        addR(c.id+"/a", c.id+"/b", Math.max(1e-3, +c.value || 1));
+        break;
+      case "relay":
+      case "relay2": {
+        addR(c.id+"/c1", c.id+"/c2", Math.max(1e-3, +c.coil || 1));
+        /* 断开的那一端不是真的"无限悬空"：真实触点间有 MΩ 级漏电阻，
+           这里用 1e9Ω 落地到 com，让悬空端电位有确定值，不再乱跳 */
+        for(const [com, no, nc] of CONTACTS[c.type]){
+          const open = c._on ? nc : no;
+          addR(c.id+"/"+open, c.id+"/"+com, 1e9);
+        }
+        break;
+      }
+      case "diode": {
+        if(diodeOn[c.id]){
+          const na = net.nodeOf(c.id+"/a"), nk = net.nodeOf(c.id+"/k");
+          if(na !== undefined && nk !== undefined && na !== nk){
+            srcB.push({ na, nb: nk, V: 0.70, ref: c.id });
+          }
+        } else {
+          addR(c.id+"/a", c.id+"/k", 1e9);   // 截止 = 近乎开路
+        }
+        break;
+      }
+      case "vsrc": {
+        const np = net.nodeOf(c.id+"/+"), nn = net.nodeOf(c.id+"/-");
+        if(np !== undefined && nn !== undefined && np !== nn){
+          srcB.push({ na: np, nb: nn, V: +c.value || 0, ref: c.id });
+        }
+        break;
+      }
+      default: break;
+    }
+  }
+
+  const M = srcB.length;
+  const size = n + M;
+  const A = Array.from({length: size}, () => new Array(size).fill(0));
+  const b = new Array(size).fill(0);
+
+  for(const r of resB){
+    const g = 1 / r.R;
+    const i1 = idxOf.get(r.na), i2 = idxOf.get(r.nb);
+    if(i1 !== undefined) A[i1][i1] += g;
+    if(i2 !== undefined) A[i2][i2] += g;
+    if(i1 !== undefined && i2 !== undefined){ A[i1][i2] -= g; A[i2][i1] -= g; }
+  }
+
+  srcB.forEach((s, j) => {
+    const i1 = idxOf.get(s.na), i2 = idxOf.get(s.nb);
+    const row = n + j;
+    if(i1 !== undefined){ A[i1][row] += 1; A[row][i1] += 1; }
+    if(i2 !== undefined){ A[i2][row] -= 1; A[row][i2] -= 1; }
+    b[row] = s.V;
+  });
+
+  // 每个节点 1nS 对地，防止浮空导致矩阵奇异
+  for(let i = 0; i < n; i++) A[i][i] += 1e-9;
+
+  const x = gauss(A, b);
+
+  const V = new Map();
+  V.set(gnd, 0);
+  for(const [node, i] of idxOf) V.set(node, x[i]);
+
+  const termV = (cid, tn) => {
+    const nd = net.nodeOf(cid + "/" + tn);
+    return nd === undefined ? 0 : (V.get(nd) || 0);
+  };
+
+  const compI = {};
+  const compV = {};
+
+  // 电压源支路电流（解里的额外变量）
+  srcB.forEach((s, j) => {
+    if(s.ref) compI[s.ref] = x[n + j];
+  });
+
+  // 电阻支路电流
+  for(const c of comps){
+    if(c.type === "resistor" || c.type === "lamp"){
+      const v1 = termV(c.id, "a"), v2 = termV(c.id, "b");
+      compV[c.id] = v1 - v2;
+      compI[c.id] = (v1 - v2) / Math.max(1e-3, +c.value || 1);
+    } else if(isRelay(c.type)){
+      const v1 = termV(c.id, "c1"), v2 = termV(c.id, "c2");
+      compV[c.id] = v1 - v2;
+      compI[c.id] = (v1 - v2) / Math.max(1e-3, +c.coil || 1);
+    } else if(c.type === "diode"){
+      const v1 = termV(c.id, "a"), v2 = termV(c.id, "k");
+      compV[c.id] = v1 - v2;
+      if(compI[c.id] === undefined) compI[c.id] = 0;
+    } else if(c.type === "switch"){
+      compV[c.id] = termV(c.id, "a") - termV(c.id, "b");
+      compI[c.id] = 0;
+    } else if(c.type === "vsrc"){
+      compV[c.id] = termV(c.id, "+") - termV(c.id, "-");
+    }
+  }
+
+  return { termV, compI, compV, ok: true };
+}
+
+/* 完整求解：内含二极管迭代 */
+function solveNetwork(comps, wires){
+  const shorts = [];
+  for(const c of comps){
+    if(c.type === "switch" && c.value){
+      shorts.push([c.id + "/a", c.id + "/b"]);
+    }
+    if(isRelay(c.type)){
+      // 每组触点：吸合时 com—no 通，释放时 com—nc 通。两组同时动作。
+      for(const [com, no, nc] of CONTACTS[c.type]){
+        shorts.push([c.id + "/" + com, c.id + "/" + (c._on ? no : nc)]);
+      }
+    }
+  }
+
+  const net = buildNet(comps, wires, shorts);
+
+  // 选地：第一个电源的负极
+  let gnd = 0;
+  const firstV = comps.find(c => c.type === "vsrc");
+  if(firstV){
+    const g = net.nodeOf(firstV.id + "/-");
+    if(g !== undefined) gnd = g;
+  }
+
+  const diodeOn = {};
+  let res = null;
+
+  for(let it = 0; it < 10; it++){
+    res = solveOnce(comps, net, gnd, diodeOn);
+    let changed = false;
+    for(const c of comps){
+      if(c.type !== "diode") continue;
+      const vd = res.termV(c.id, "a") - res.termV(c.id, "k");
+      const on = !!diodeOn[c.id];
+      if(!on && vd > 0.72){ diodeOn[c.id] = true;  changed = true; }
+      else if(on && vd < 0.62){ diodeOn[c.id] = false; changed = true; }
+    }
+    if(!changed) break;
+  }
+  return res;
+}
+
+/* 顶层仿真：处理继电器反馈（带滞回） */
+function simulate(){
+  const comps = state.components;
+  const relays = comps.filter(c => isRelay(c.type));
+  for(const r of relays) if(r._on === undefined) r._on = false;
+
+  let sol = null;
+  for(let it = 0; it < 12; it++){
+    sol = solveNetwork(comps, state.wires);
+    let changed = false;
+    for(const r of relays){
+      const was = r._on;
+      let now = was;
+
+      if(r._force === "on" || r._force === "off"){
+        // 手动强制：忽略线圈电流，用于单独验证触点组好坏
+        now = r._force === "on";
+      } else {
+        const i = Math.abs(sol.compI[r.id] || 0);
+        const th = (+r.pullin || 6) / 1000;
+        if(!was && i > th * 1.15) now = true;        // 吸合门限
+        else if(was && i < th * 0.80) now = false;   // 释放门限（滞回）
+      }
+
+      if(now !== was){ r._on = now; changed = true; }
+    }
+    if(!changed) break;
+  }
+  return sol;
+}
+
+function recompute(){
+  if(!state.running) return;
+  try{
+    state.solution = simulate();
+  }catch(err){
+    console.error(err);
+    state.solution = null;
+  }
+}
+
+/* =========================================================
+   渲染
+   ========================================================= */
+
+function termSVG(c, t, lit){
+  return `<circle class="term${lit ? " lit" : ""}" cx="${t.x}" cy="${t.y}" r="6"
+            data-id="${c.id}" data-term="${t.n}"></circle>`;
+}
+
+/* 画一组 com / no / nc：com 永远是动臂的枢轴，吸合摆向 no，释放摆向 nc */
+function contactGroupSVG(c, com, no, nc, g){
+  const on = !!c._on, tint = g.tint;
+  const armEnd = on ? g.noY : g.ncY;
+  const hot = on ? tint : "#7089a3";     // 闭合端亮
+  const cold = on ? "#7089a3" : tint;    // 断开端暗
+  const comX = g.comPinX === undefined ? g.pinX : g.comPinX;
+  return `
+    <line class="sym" x1="${comX}" y1="${g.comY}" x2="${g.pivotX}" y2="${g.comY}"></line>
+    <line class="sym" x1="${g.pinX}" y1="${g.noY}"  x2="${g.dotX}"  y2="${g.noY}"></line>
+    <line class="sym" x1="${g.pinX}" y1="${g.ncY}"  x2="${g.dotX}"  y2="${g.ncY}"></line>
+
+    <line x1="${g.pivotX}" y1="${g.comY}" x2="${g.pivotX}" y2="${armEnd}"
+          stroke="${on ? tint : "#c3d3e8"}" stroke-width="${on ? 3 : 2}"
+          stroke-linecap="round"></line>
+    <circle cx="${g.pivotX}" cy="${g.comY}" r="3" fill="#c3d3e8"></circle>
+    <circle cx="${g.dotX}" cy="${g.noY}" r="2.5" fill="${hot}"></circle>
+    <circle cx="${g.dotX}" cy="${g.ncY}" r="2.5" fill="${cold}"></circle>
+
+    <text x="${g.labelX}" y="${g.comY-7}" text-anchor="end" class="unit">${com}</text>
+    <text x="${g.labelX}" y="${g.noY-4}"  text-anchor="end" class="unit"
+          style="${on ? "fill:"+tint : ""}">${no}</text>
+    <text x="${g.labelX}" y="${g.ncY-4}"  text-anchor="end" class="unit"
+          style="${on ? "" : "fill:"+tint}">${nc}</text>
+  `;
+}
+
+function compSVG(c){
+  const d = DEFS[c.type];
+  const sol = state.solution;
+  const sel = state.selected === c.id;
+  const I = sol && sol.compI ? (sol.compI[c.id] || 0) : 0;
+  const hasI = Math.abs(I) > 1e-7;
+  const energized = hasI ? " energized" : "";
+
+  let body = "";
+  switch(c.type){
+
+    /* ---------------- 电源 ---------------- */
+    case "vsrc":
+      body = `
+        <rect class="body" x="10" y="4" width="80" height="56" rx="6"></rect>
+        <line class="sym" x1="38" y1="30" x2="62" y2="30"></line>
+        <line class="sym" x1="45" y1="39" x2="55" y2="39"></line>
+        <text x="50" y="20" text-anchor="middle" class="unit">${c.value}V</text>
+        <text x="17" y="48" class="unit">−</text>
+        <text x="79" y="48" text-anchor="end" class="unit">+</text>
+      `;
+      break;
+
+    /* ---------------- 电阻 ---------------- */
+    case "resistor":
+      body = `
+        <rect class="body" x="8" y="2" width="84" height="26" rx="4"></rect>
+        <line class="sym-dim" x1="18" y1="15" x2="82" y2="15"></line>
+        <text x="50" y="18" text-anchor="middle" style="font-size:9px;fill:#8fb3d9">${c.value}Ω</text>
+      `;
+      break;
+
+    /* ---------------- 二极管 ---------------- */
+    case "diode":
+      body = `
+        <path class="body-fill" d="M22,4 L22,36 L64,20 Z"></path>
+        <line class="sym" x1="64" y1="3" x2="64" y2="37"></line>
+        <text x="14" y="12" class="unit">a</text>
+        <text x="72" y="14" class="unit">k</text>
+      `;
+      break;
+
+    /* ---------------- 继电器（单刀双掷） ---------------- */
+    case "relay": {
+      const on = !!c._on;
+      body = `
+        <rect class="body" x="6" y="6" width="138" height="98" rx="6"
+              style="${on ? "stroke:#f472b6;stroke-width:2" : ""}"></rect>
+
+        <!-- 线圈 -->
+        <rect class="body-fill" x="18" y="26" width="42" height="58" rx="3"
+              style="${on ? "fill:#3d1830;stroke:#f472b6" : ""}"></rect>
+        <line class="sym-dim" x1="24" y1="70" x2="54" y2="40"></line>
+        <line class="sym-dim" x1="24" y1="60" x2="44" y2="40"></line>
+        <line class="sym-dim" x1="34" y1="84" x2="54" y2="64"></line>
+        <text x="39" y="98" text-anchor="middle" class="unit">${c.coil}Ω</text>
+
+        <!-- 线圈引脚 -->
+        <line class="sym" x1="0" y1="34" x2="18" y2="34"></line>
+        <line class="sym" x1="0" y1="76" x2="18" y2="76"></line>
+
+        <!-- 触点组：com / no / nc -->
+        ${contactGroupSVG(c, "com", "no", "nc",
+          {comY:26, noY:56, ncY:86, pivotX:126, dotX:122, pinX:150, labelX:118, tint:"#f472b6"})}
+      `;
+      break;
+    }
+
+    /* ---------------- 双刀双掷继电器（两组触点，同时动作） ---------------- */
+    case "relay2": {
+      const on = !!c._on;
+      body = `
+        <rect class="body" x="6" y="4" width="188" height="192" rx="6"
+              style="${on ? "stroke:#e879f9;stroke-width:2" : ""}"></rect>
+
+        <!-- 线圈 -->
+        <rect class="body-fill" x="16" y="40" width="44" height="120" rx="3"
+              style="${on ? "fill:#3d1830;stroke:#e879f9" : ""}"></rect>
+        ${[56, 74, 92, 110, 128, 146].map(y =>
+          `<line class="sym-dim" x1="24" y1="${y + 9}" x2="52" y2="${y - 9}"></line>`).join("")}
+        <text x="38" y="176" text-anchor="middle" class="unit">${c.coil}Ω</text>
+
+        <!-- 线圈引脚 -->
+        <line class="sym" x1="0" y1="40" x2="16" y2="40"></line>
+        <line class="sym" x1="0" y1="160" x2="16" y2="160"></line>
+
+        <!-- 第一组触点 -->
+        ${contactGroupSVG(c, "com1", "no1", "nc1",
+          {comY:22, noY:56, ncY:90, pivotX:170, dotX:166,
+           pinX:194, comPinX:216, labelX:160, tint:"#e879f9"})}
+
+        <!-- 第二组触点 -->
+        ${contactGroupSVG(c, "com2", "no2", "nc2",
+          {comY:120, noY:154, ncY:188, pivotX:170, dotX:166,
+           pinX:194, comPinX:216, labelX:160, tint:"#e879f9"})}
+      `;
+      break;
+    }
+
+    /* ---------------- 开关 ---------------- */
+    case "switch": {
+      const closed = !!c.value;
+      body = `
+        <rect class="body" x="14" y="0" width="60" height="44" rx="4" style="fill:transparent;stroke:#233754"></rect>
+        <circle cx="24" cy="22" r="3.5" fill="#c3d3e8"></circle>
+        <circle cx="64" cy="22" r="3.5" fill="#c3d3e8"></circle>
+        <line x1="24" y1="22" x2="${closed ? 64 : 58}" y2="${closed ? 22 : 6}"
+              stroke="${closed ? "#a3e635" : "#c3d3e8"}" stroke-width="2.4" stroke-linecap="round"></line>
+        <text x="44" y="38" text-anchor="middle" class="unit">${closed ? "ON" : "OFF"}</text>
+      `;
+      break;
+    }
+
+    /* ---------------- 灯泡 ---------------- */
+    case "lamp": {
+      const P = I * I * Math.max(1, +c.value || 60);
+      const bright = Math.min(1, Math.max(0, Math.pow(P / 0.35, 0.5)));
+      body = `
+        <circle cx="35" cy="35" r="26" class="lamp-fill"
+                style="${bright > 0.02 ? `fill:rgba(253,224,71,${0.12 + bright*0.75});stroke:#fde047` : ""}"></circle>
+        <circle cx="35" cy="35" r="${26 + bright * 12}"
+                fill="none" stroke="#fde047" stroke-width="1"
+                opacity="${bright * 0.45}"></circle>
+        <line class="sym" x1="23" y1="23" x2="47" y2="47"></line>
+        <line class="sym" x1="47" y1="23" x2="23" y2="47"></line>
+      `;
+      break;
+    }
+  }
+
+  const terms = d.terms.map(t => termSVG(c, t, hasI)).join("");
+
+  let readout = "";
+  if(c.type !== "switch" && c.type !== "diode" && hasI){
+    readout = `<text class="readout on" x="${d.w/2}" y="${d.h + 15}" text-anchor="middle">${fmtI(Math.abs(I))}</text>`;
+  }
+  if(c.type === "diode"){
+    readout = `<text class="readout ${hasI ? "on" : ""}" x="${d.w/2}" y="${d.h + 15}" text-anchor="middle">${hasI ? fmtV(sol.compV[c.id]) + " / " + fmtI(Math.abs(I)) : "截止"}</text>`;
+  }
+
+  return `<g class="comp${sel ? " sel" : ""}${energized}" data-id="${c.id}"
+             transform="translate(${c.x},${c.y})">${body}${terms}${readout}</g>`;
+}
+
+function render(){
+  // 导线（带一条透明的宽 hitbox，方便点选删除）
+  layerWires.innerHTML = state.wires.map((w, i) => {
+    const a = termPos(w.a), b = termPos(w.b);
+    const d = bez(a, b);
+    return `<path class="wire-hit" data-idx="${i}" d="${d}"></path>
+            <path class="wire" d="${d}"></path>`;
+  }).join("");
+
+  // 元件
+  layerComps.innerHTML = state.components.map(compSVG).join("");
+}
+
+/* =========================================================
+   元件操作
+   ========================================================= */
+
+function addComponent(type, x, y){
+  const d = DEFS[type];
+  const c = { id: nextId(), type, x, y, ...d.def };
+  if(isRelay(type)){ c._on = false; c._force = "auto"; }
+  state.components.push(c);
+  return c;
+}
+
+function deleteComponent(id){
+  state.components = state.components.filter(c => c.id !== id);
+  state.wires = state.wires.filter(w => !w.a.startsWith(id + "/") && !w.b.startsWith(id + "/"));
+  if(state.selected === id) state.selected = null;
+}
+
+function addWire(a, b){
+  if(a === b) return;
+  // 端子级去重
+  const exists = state.wires.some(w =>
+    (w.a === a && w.b === b) || (w.a === b && w.b === a));
+  if(exists) return;
+  state.wires.push({ a, b });
+}
+
+function toggleSwitch(id){
+  const c = state.components.find(x => x.id === id);
+  if(!c || c.type !== "switch") return;
+  c.value = c.value ? 0 : 1;
+  recompute();
+  renderInspector();
+  render();
+}
+
+/* =========================================================
+   交互
+   ========================================================= */
+
+let drag = null;
+let ghostFrom = null;
+let pendingPlace = null;
+
+function onPointerDown(e){
+  if(e.button !== 0) return;
+
+  const termEl0 = e.target.closest(".term");
+  const compEl0 = e.target.closest(".comp");
+
+  // 放置模式：只在空白处放置（点已有元件时不放置）
+  if(state.placeType && !termEl0 && !compEl0){
+    const p = toWorld(e);
+    const c = addComponent(state.placeType,
+      Math.round((p.x - 50) / 10) * 10,
+      Math.round((p.y - 40) / 10) * 10);
+    state.selected = c.id;
+    state.placeType = null;
+    $("#stage").classList.remove("placing");
+    document.querySelectorAll(".pitem").forEach(el => el.classList.remove("active"));
+    recompute(); render(); renderInspector();
+    return;
+  }
+
+  // 点导线：删除
+  const wireEl = e.target.closest(".wire-hit");
+  if(wireEl){
+    const idx = +wireEl.dataset.idx;
+    if(idx >= 0 && idx < state.wires.length){
+      state.wires.splice(idx, 1);
+      recompute(); render();
+    }
+    return;
+  }
+
+  const termEl = e.target.closest(".term");
+  if(termEl){
+    ghostFrom = termEl.dataset.id + "/" + termEl.dataset.term;
+    drag = { kind: "wire" };
+    return;
+  }
+
+  const compEl = e.target.closest(".comp");
+  if(compEl){
+    const c = state.components.find(x => x.id === compEl.dataset.id);
+    if(!c) return;
+    drag = {
+      kind: "comp",
+      id: c.id,
+      dx: toWorld(e).x - c.x,
+      dy: toWorld(e).y - c.y,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY
+    };
+    select(c.id);
+    return;
+  }
+
+  select(null);
+}
+
+function onPointerMove(e){
+  if(!drag) return;
+  const p = toWorld(e);
+
+  if(drag.kind === "comp"){
+    const c = state.components.find(x => x.id === drag.id);
+    if(!c) return;
+    c.x = Math.round((p.x - drag.dx) / 10) * 10;
+    c.y = Math.round((p.y - drag.dy) / 10) * 10;
+    if(Math.abs(e.clientX - drag.startX) > 3 || Math.abs(e.clientY - drag.startY) > 3){
+      drag.moved = true;
+    }
+    requestRender();
+  } else if(drag.kind === "wire" && ghostFrom){
+    const a = termPos(ghostFrom);
+    layerGhost.innerHTML = `<path class="wire ghost" d="${bez(a, {x:p.x, y:p.y})}"></path>`;
+  }
+}
+
+function onPointerUp(e){
+  if(drag && drag.kind === "wire" && ghostFrom){
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const termEl = el && el.closest ? el.closest(".term") : null;
+    if(termEl){
+      const to = termEl.dataset.id + "/" + termEl.dataset.term;
+      addWire(ghostFrom, to);
+      recompute();
+      render();
+    }
+  }
+  // 无条件清理临时线
+  layerGhost.innerHTML = "";
+  ghostFrom = null;
+
+  if(drag && drag.kind === "comp" && !drag.moved){
+    // 点按：开关切换
+    const c = state.components.find(x => x.id === drag.id);
+    if(c && c.type === "switch") toggleSwitch(c.id);
+  }
+
+  drag = null;
+}
+
+/* rAF 节流渲染 */
+let rafPending = false;
+function requestRender(){
+  if(rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => {
+    rafPending = false;
+    render();
+  });
+}
+
+function select(id){
+  state.selected = id;
+  renderInspector();
+  render();
+}
+
+/* 键盘 */
+window.addEventListener("keydown", e => {
+  if((e.key === "Delete" || e.key === "Backspace") && state.selected){
+    deleteComponent(state.selected);
+    recompute(); render(); renderInspector();
+    e.preventDefault();
+  }
+  if(e.key === "Escape"){
+    state.placeType = null;
+    $("#stage").classList.remove("placing");
+    document.querySelectorAll(".pitem").forEach(el => el.classList.remove("active"));
+  }
+});
+
+/* 右键删除 */
+svg.addEventListener("contextmenu", e => {
+  const compEl = e.target.closest(".comp");
+  if(compEl){
+    e.preventDefault();
+    deleteComponent(compEl.dataset.id);
+    recompute(); render(); renderInspector();
+  }
+});
+
+svg.addEventListener("pointerdown", onPointerDown);
+window.addEventListener("pointermove", onPointerMove);
+window.addEventListener("pointerup", onPointerUp);
+
+/* =========================================================
+   元件库
+   ========================================================= */
+
+function paletteIcon(type){
+  const st = 'stroke="#8fb3d9" stroke-width="1.6" fill="none" stroke-linecap="round"';
+  switch(type){
+    case "vsrc":
+      return `<svg width="26" height="22" viewBox="0 0 26 22">
+        <line x1="5" y1="4" x2="5" y2="18" ${st}/><line x1="9" y1="8" x2="9" y2="14" ${st}/>
+        <line x1="17" y1="4" x2="17" y2="18" ${st}/><line x1="21" y1="8" x2="21" y2="14" ${st}/></svg>`;
+    case "resistor":
+      return `<svg width="26" height="22" viewBox="0 0 26 22">
+        <path d="M3,11 l3,0 l2,-5 l3,10 l3,-10 l3,10 l2,-5 l4,0" ${st}/></svg>`;
+    case "diode":
+      return `<svg width="26" height="22" viewBox="0 0 26 22">
+        <line x1="3" y1="11" x2="8" y2="11" ${st}/>
+        <path d="M8,5 L8,17 L17,11 Z" ${st}/>
+        <line x1="17" y1="5" x2="17" y2="17" ${st}/>
+        <line x1="17" y1="11" x2="23" y2="11" ${st}/></svg>`;
+    case "relay":
+      return `<svg width="26" height="22" viewBox="0 0 26 22">
+        <rect x="3" y="4" width="10" height="14" rx="1.5" ${st}/>
+        <line x1="5" y1="7" x2="11" y2="15" ${st}/>
+        <line x1="16" y1="6" x2="23" y2="6" ${st}/>
+        <line x1="16" y1="16" x2="23" y2="16" ${st}/>
+        <line x1="16" y1="6" x2="19" y2="16" ${st}/></svg>`;
+    case "relay2":
+      return `<svg width="26" height="22" viewBox="0 0 26 22">
+        <rect x="2" y="2" width="8" height="18" rx="1.5" ${st}/>
+        <line x1="4" y1="5" x2="8" y2="17" ${st}/>
+        <line x1="14" y1="5" x2="22" y2="5" ${st}/>
+        <line x1="14" y1="11" x2="22" y2="11" ${st}/>
+        <line x1="14" y1="17" x2="22" y2="17" ${st}/>
+        <line x1="14" y1="5" x2="17" y2="17" ${st}/></svg>`;
+    case "switch":
+      return `<svg width="26" height="22" viewBox="0 0 26 22">
+        <circle cx="5" cy="16" r="2" ${st}/>
+        <circle cx="21" cy="16" r="2" ${st}/>
+        <line x1="5" y1="16" x2="18" y2="5" ${st}/></svg>`;
+    case "lamp":
+      return `<svg width="26" height="22" viewBox="0 0 26 22">
+        <circle cx="13" cy="11" r="7" ${st}/>
+        <line x1="9" y1="7" x2="17" y2="15" ${st}/>
+        <line x1="17" y1="7" x2="9" y2="15" ${st}/></svg>`;
+  }
+  return "";
+}
+
+function buildPalette(){
+  const list = $("#paletteList");
+  list.innerHTML = Object.keys(DEFS).map(type => `
+    <div class="pitem" data-type="${type}">
+      ${paletteIcon(type)}
+      <span class="nm">${DEFS[type].name}</span>
+    </div>`).join("");
+
+  list.addEventListener("click", e => {
+    const item = e.target.closest(".pitem");
+    if(!item) return;
+    const type = item.dataset.type;
+    if(state.placeType === type){
+      state.placeType = null;
+      item.classList.remove("active");
+      $("#stage").classList.remove("placing");
+    } else {
+      state.placeType = type;
+      document.querySelectorAll(".pitem").forEach(el => el.classList.remove("active"));
+      item.classList.add("active");
+      $("#stage").classList.add("placing");
+    }
+  });
+}
+
+/* =========================================================
+   参数面板
+   ========================================================= */
+
+function renderInspector(){
+  const box = $("#inspectorBody");
+  const c = state.components.find(x => x.id === state.selected);
+
+  if(!c){
+    box.innerHTML = `<p class="hint">点选一个元件查看参数与读数<br><br>
+      提示：电源的 <b style="color:#fbbf24">−</b> 极自动接地下参考点。<br>
+      二极管正偏压降 0.7 V。</p>`;
+    return;
+  }
+
+  const d = DEFS[c.type];
+  const sol = state.solution;
+  const I = sol ? (sol.compI[c.id] || 0) : 0;
+  const Vd = sol ? (sol.compV[c.id] || 0) : 0;
+
+  let html = `<div class="field" style="margin-bottom:10px">
+      <label><span style="color:${d.tint}">${d.name}</span><b>${c.id}</b></label>
+    </div>`;
+
+  // 读数
+  html += `<div class="readbox">
+    <div class="row"><span>电压差</span><span class="v">${fmtV(Vd)}</span></div>
+    <div class="row"><span>电流</span><span>${fmtI(I)}</span></div>`;
+
+  if(c.type === "lamp"){
+    const P = I * I * Math.max(1, +c.value || 60);
+    html += `<div class="row"><span>功率</span><span>${P < 1e-6 ? "0" : (P >= 1 ? P.toFixed(2) + " W" : (P*1000).toFixed(1) + " mW")}</span></div>`;
+  }
+  if(isRelay(c.type)){
+    const th = +c.pullin || 6;
+    html += `<div class="row"><span>吸合电流</span><span>${th} mA</span></div>`;
+
+    if(c.type === "relay2"){
+      html += `<div class="row"><span>触点组 1</span><span>${c._on ? "com1─no1" : "com1─nc1"}</span></div>`;
+      html += `<div class="row"><span>触点组 2</span><span>${c._on ? "com2─no2" : "com2─nc2"}</span></div>`;
+      html += `<div class="row"><span>状态</span><span>${c._on
+        ? '<span class="badge">双组吸合</span>'
+        : '<span class="badge off">双组释放</span>'}</span></div>`;
+    } else {
+      html += `<div class="row"><span>触点状态</span><span>${c._on
+        ? '<span class="badge">吸合 com─no</span>'
+        : '<span class="badge off">释放 com─nc</span>'}</span></div>`;
+    }
+
+    // 三只脚的电位：直接看出哪一组真的通了
+    if(sol && sol.termV){
+      const g = CONTACTS[c.type][0];
+      const short = v => Math.abs(v) < 1e-3 ? "0" : v.toFixed(2).replace(/\.?0+$/, "");
+      const vs = g.map(tn => `${tn} ${short(sol.termV(c.id, tn))}`).join(" · ");
+      const gname = c.type === "relay2" ? "触点电位·组1" : "触点电位";
+      html += `<div class="row" style="flex-direction:column;align-items:flex-start;gap:2px">
+        <span>${gname}</span><span style="font-size:10px">${vs}</span></div>`;
+    }
+  }
+  if(c.type === "diode"){
+    const on = Vd > 0.6;
+    html += `<div class="row"><span>状态</span><span>${on
+      ? '<span class="badge">正偏导通</span>'
+      : '<span class="badge off">反偏截止</span>'}</span></div>`;
+  }
+  if(c.type === "switch"){
+    html += `<div class="row"><span>状态</span><span>${c.value
+      ? '<span class="badge">闭合</span>'
+      : '<span class="badge off">断开</span>'}</span></div>`;
+  }
+  html += `</div>`;
+
+  // 可调参数
+  for(const p of d.props){
+    const v = c[p.k];
+    html += `<div class="field">
+      <label><span>${p.label}</span><b>${v} ${p.unit}</b></label>
+      <input type="range" data-key="${p.k}" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}">
+    </div>`;
+  }
+
+  if(c.type === "switch"){
+    html += `<button style="width:100%;margin-bottom:10px" id="btnSw">
+      ${c.value ? "断开开关" : "闭合开关"}</button>`;
+  }
+
+  // 继电器：三态强制，用来脱开线圈单独验证触点
+  if(isRelay(c.type)){
+    const mode = c._force || "auto";
+    html += `<div class="field">
+      <label><span>触点强制</span><b>${mode === "auto" ? "自动" : mode === "on" ? "吸合" : "释放"}</b></label>
+      <div style="display:flex;gap:4px">
+        <button data-force="auto" style="flex:1;padding:5px 4px"
+          class="${mode === "auto" ? "on" : ""}">自动</button>
+        <button data-force="on"   style="flex:1;padding:5px 4px"
+          class="${mode === "on" ? "on" : ""}">吸合</button>
+        <button data-force="off"  style="flex:1;padding:5px 4px"
+          class="${mode === "off" ? "on" : ""}">释放</button>
+      </div>
+      <p class="hint" style="margin-top:6px">自动 = 看线圈电流；吸合/释放 = 不看电流直接掰触点</p>
+    </div>`;
+  }
+
+  html += `<button class="danger" style="width:100%" id="btnDel">删除此元件</button>`;
+
+  box.innerHTML = html;
+
+  // 绑定
+  box.querySelectorAll('input[type=range]').forEach(inp => {
+    inp.addEventListener("input", e => {
+      const key = e.target.dataset.key;
+      c[key] = +e.target.value;
+      const lab = e.target.previousElementSibling.querySelector("b");
+      const prop = d.props.find(p => p.k === key);
+      if(lab && prop) lab.textContent = c[key] + " " + prop.unit;
+      recompute();
+      render();
+    });
+  });
+
+  const swBtn = box.querySelector("#btnSw");
+  if(swBtn) swBtn.addEventListener("click", () => toggleSwitch(c.id));
+
+  box.querySelectorAll("[data-force]").forEach(b => {
+    b.addEventListener("click", () => {
+      c._force = b.dataset.force;
+      recompute(); render(); renderInspector();
+    });
+  });
+
+  const delBtn = box.querySelector("#btnDel");
+  if(delBtn) delBtn.addEventListener("click", () => {
+    deleteComponent(c.id);
+    recompute(); render(); renderInspector();
+  });
+}
+
+/* =========================================================
+   预设电路
+   ========================================================= */
+
+function canvasSize(){
+  const r = svg.getBoundingClientRect();
+  return { W: Math.max(420, r.width || 900), H: Math.max(340, r.height || 700) };
+}
+
+const PRESETS = {
+  /* 二极管：同一个回路挂两只方向相反的管子，直观对比正偏/反偏 */
+  diode(){
+    state.components = []; state.wires = []; state.selected = null; uid = 1;
+    const { W, H } = canvasSize();
+    const YC = Math.max(140, Math.round(H * 0.32));
+    const X0 = Math.max(14, Math.round((W - 324) / 2));
+
+    const v  = addComponent("vsrc",     X0,       YC - 32);
+    const r  = addComponent("resistor", X0 + 118, YC - 15);
+    const d1 = addComponent("diode",    X0 + 236, YC - 20);
+    const d2 = addComponent("diode",    X0 + 236, YC + 110);
+
+    addWire(v.id + "/+",  r.id  + "/a");
+    addWire(r.id + "/b",  d1.id + "/a");
+    addWire(d1.id + "/k", v.id  + "/-");
+
+    addWire(r.id + "/b",  d2.id + "/k");   // 反接
+    addWire(d2.id + "/a", v.id  + "/-");
+
+    state.selected = d1.id;
+  },
+
+  /* 继电器：常开、常闭各挂一只灯 —— 一按开关，两只灯互换，这就是"都搞一个" */
+  relay(){
+    state.components = []; state.wires = []; state.selected = null; uid = 1;
+
+    const v  = addComponent("vsrc",     20,  70);    // 端子 y=102
+    const s  = addComponent("switch",   150, 80);    // 端子 y=102
+    const k  = addComponent("relay",    150, 150);   // c1 184 / c2 226, com 176 / no 206 / nc 236
+    const la = addComponent("lamp",     330, 120);   // 端子 y=155，挂常开
+    const lb = addComponent("lamp",     330, 240);   // 端子 y=275，挂常闭
+
+    // 线圈回路
+    addWire(v.id + "/+", s.id + "/a");
+    addWire(s.id + "/b", k.id + "/c1");
+    addWire(k.id + "/c2", v.id + "/-");
+
+    // 公共端接正极，两组触点各带一只灯
+    addWire(v.id + "/+", k.id + "/com");
+    addWire(k.id + "/no", la.id + "/a");     // 吸合 → 这盏亮
+    addWire(k.id + "/nc", lb.id + "/a");     // 释放 → 这盏亮
+
+    // 两只灯共用负极母线（右侧一根竖线，不用各拉一根长线回电源）
+    addWire(la.id + "/b", lb.id + "/b");
+    addWire(la.id + "/b", v.id + "/-");
+
+    state.selected = k.id;
+  },
+
+  /* 自锁：按一下松手，线圈自己喂自己，灯一直亮着 */
+  relayLock(){
+    state.components = []; state.wires = []; state.selected = null; uid = 1;
+
+    const v = addComponent("vsrc",   20,  98);    // 端子 y=130
+    const s = addComponent("switch", 150, 108);   // 端子 y=130
+    const k = addComponent("relay",  150, 196);   // c1 230 / c2 272, com 222 / no 252 / nc 282
+    const l = addComponent("lamp",   330, 110);   // 端子 y=145
+
+    // 线圈：V+ → SW → coil → V-
+    addWire(v.id + "/+", s.id + "/a");
+    addWire(s.id + "/b", k.id + "/c1");
+    addWire(k.id + "/c2", v.id + "/-");
+
+    // 自锁：V+ → com，no → SW 下端（与开关并联）
+    addWire(v.id + "/+", k.id + "/com");
+    addWire(k.id + "/no", s.id + "/b");
+
+    // 常闭触点带指示灯：释放亮，吸合灭
+    addWire(k.id + "/nc", l.id + "/a");
+    addWire(l.id + "/b", v.id + "/-");
+
+    state.selected = k.id;
+  },
+
+  /* 双刀双掷：一组触点带双灯，另一组留空给你自己接 */
+  relay2(){
+    state.components = []; state.wires = []; state.selected = null; uid = 1;
+
+    const v  = addComponent("vsrc",     20,  70);    // 端子 y=102
+    const s  = addComponent("switch",   150, 80);    // 端子 y=102
+    const k  = addComponent("relay2",   100, 150);   // 宽 190，右缘 290
+    const la = addComponent("lamp",     330, 120);   // 挂 no1
+    const lb = addComponent("lamp",     330, 240);   // 挂 nc1
+
+    // 线圈
+    addWire(v.id + "/+", s.id + "/a");
+    addWire(s.id + "/b", k.id + "/c1");
+    addWire(k.id + "/c2", v.id + "/-");
+
+    // 触点组 1：com1 接正极，no1 / nc1 各带一只灯
+    addWire(v.id + "/+",  k.id + "/com1");
+    addWire(k.id + "/no1", la.id + "/a");
+    addWire(k.id + "/nc1", lb.id + "/a");
+    addWire(la.id + "/b",  lb.id + "/b");
+    addWire(la.id + "/b",  v.id + "/-");
+
+    // 触点组 2：com2 / no2 / nc2 留空 —— 看见没，它跟组 1 是同时动作的
+    state.selected = k.id;
+  }
+};
+
+/* viewBox 跟随容器，保证 1 单位 = 1 像素，元件不会被缩到看不清 */
+function fitViewBox(){
+  const r = svg.getBoundingClientRect();
+  const w = Math.max(320, Math.round(r.width));
+  const h = Math.max(280, Math.round(r.height));
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+}
+
+function loadPreset(name){
+  const fn = PRESETS[name];
+  if(!fn) return;
+  fn();
+  recompute();
+  render();
+  renderInspector();
+}
+
+/* =========================================================
+   初始化
+   ========================================================= */
+
+$("#btnRun").addEventListener("click", e => {
+  state.running = !state.running;
+  const b = e.currentTarget;
+  if(state.running){
+    b.textContent = "■ 运行中";
+    b.classList.add("on");
+    recompute();
+  } else {
+    b.textContent = "▶ 已暂停";
+    b.classList.remove("on");
+  }
+  render();
+});
+
+$("#btnClear").addEventListener("click", () => {
+  state.components = []; state.wires = []; state.selected = null;
+  uid = 1;
+  recompute(); render(); renderInspector();
+});
+
+document.querySelectorAll("[data-preset]").forEach(b => {
+  b.addEventListener("click", () => loadPreset(b.dataset.preset));
+});
+
+buildPalette();
+
+// 等一帧，让 flex 布局稳定，再读画布真实尺寸
+requestAnimationFrame(() => {
+  fitViewBox();
+  loadPreset("diode");
+  new ResizeObserver(() => fitViewBox()).observe($("#stage"));
+});
+</script>
+</body>
+</html>
